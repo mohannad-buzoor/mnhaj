@@ -1437,6 +1437,9 @@
   --------------------------------------------------------- */
   function renderDriveGate() {
     const view = $('view');
+    const clientId = window.MINHAJ_CONFIG && window.MINHAJ_CONFIG.googleClientId
+      ? String(window.MINHAJ_CONFIG.googleClientId)
+      : 'غير مضبوط';
     view.innerHTML =
       '<div class="page">' +
       '  <div class="card drive-connect-card">' +
@@ -1445,7 +1448,18 @@
       '    <p>لا يعمل التطبيق قبل منحه صلاحية استخدام Google Drive الخاص بك؛ فملفات المعلم ومكتبته تُحفظ هناك، ولا يُحفظ عمل المعلم أو اختياراته في الموقع.</p>' +
       '    <p>سيُطلب منك اختيار حساب Google والموافقة على صلاحيتي <strong dir="ltr">drive.file</strong> و <strong dir="ltr">drive.appdata</strong> فقط. لا يستطيع الموقع رؤية بقية ملفات Drive.</p>' +
       '    <p class="drive-note">بعد السماح: ملفات PDF تُحفظ في مجلد «منهاج — ملفاتي»، وفهرس المكتبة في مساحة التطبيق الخاصة داخل Drive.</p>' +
-      '    <p class="drive-note">إن لم تفتح نافذة Google أو ظهر خطأ: أضف النطاق <strong dir="ltr">' + esc(location.origin) + '</strong> إلى Authorized JavaScript origins، وفعّل Google Drive API، وأضف الصلاحيتين في Google Cloud.</p>' +
+      '    <div class="drive-setup">' +
+      '      <h3>إذا ظهر خطأ Google: origin_mismatch</h3>' +
+      '      <p>هذا يعني أن نطاق الموقع الحالي غير مسجّل في Google Cloud. أضف النطاق التالي بالضبط إلى <strong>Authorized JavaScript origins</strong>:</p>' +
+      '      <div class="drive-origin-row"><code dir="ltr">' + esc(location.origin) + '</code><button type="button" class="btn sm ghost" data-copy-origin="1">نسخ النطاق</button></div>' +
+      '      <ol class="drive-setup-steps">' +
+      '        <li>فعّل <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a>.</li>' +
+      '        <li>أضف الصلاحيتين <code dir="ltr">drive.file</code> و <code dir="ltr">drive.appdata</code> في <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth consent screen</a>.</li>' +
+      '        <li>في <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> افتح OAuth 2.0 Client ID التالي وأضف النطاق إلى Authorized JavaScript origins.</li>' +
+      '      </ol>' +
+      '      <p class="drive-note">Client ID: <code dir="ltr">' + esc(clientId) + '</code></p>' +
+      '      <p class="drive-note">إن لم يكن هذا العميل ضمن مشروعك، أنشئ OAuth Client ID جديدًا (Web application) وضع قيمته في <code>googleClientId</code> داخل <code>assets/js/config.js</code>.</p>' +
+      '    </div>' +
       '    <button type="button" class="btn primary lg" data-drive-connect="1">☁️ السماح باستخدام Google Drive</button>' +
       '  </div>' +
       '</div>';
@@ -1623,6 +1637,16 @@
 
     const view = $('view');
     view.addEventListener('click', async function (e) {
+      const copyOrigin = e.target.closest('[data-copy-origin]');
+      if (copyOrigin) {
+        try {
+          await navigator.clipboard.writeText(location.origin);
+          toast('تم نسخ النطاق. أضفه إلى Authorized JavaScript origins.', 'ok');
+        } catch (err) {
+          toast('انسخ النطاق يدويًا: ' + location.origin, 'warn');
+        }
+        return;
+      }
       const connectBtn = e.target.closest('[data-drive-connect]');
       if (connectBtn) {
         connectBtn.disabled = true;

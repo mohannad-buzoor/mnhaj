@@ -1164,3 +1164,13 @@ body.auth-layout .sidebar-overlay { display: none !important; }
   .lib-actions { flex-wrap: wrap; }
   .drive-toolbar { align-items: flex-start; }
 }
+
+/* ===== Google Cloud setup help (Drive permission gate) ===== */
+.drive-setup { text-align: right; margin: 18px auto 8px; max-width: 680px; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
+.drive-setup h3 { margin: 0 0 8px; font-size: 15px; color: var(--ink); }
+.drive-setup p { margin: 0 0 8px; font-size: 13px; line-height: 1.75; max-width: none; }
+.drive-setup a { color: var(--brand); text-decoration: underline; }
+.drive-setup-steps { margin: 8px 0 8px; padding-inline-start: 20px; font-size: 13px; line-height: 1.9; color: #334155; }
+.drive-origin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.drive-origin-row code { direction: ltr; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 9px; font-size: 13px; word-break: break-all; }
+.drive-setup code { direction: ltr; background: #eef2f7; border-radius: 5px; padding: 1px 5px; font-size: 12px; }
