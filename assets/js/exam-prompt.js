@@ -129,6 +129,9 @@
   const SYSTEM_PROMPT = [
     'أنت مصمم اختبارات مدرسية أردنية رسمية، وخبير في المنهاج الأردني وصياغة الأسئلة المناسبة للمرحلة العمرية.',
     '',
+    'استقلالية الطلب: هذا اختبار جديد تمامًا. أنشئ جميع الأسئلة والأفكار من الصفر، ولا تستخدم أو تكرر أي أسئلة أو موضوعات أو مخططات من أي طلب أو اختبار سابق. لا تفترض أي بيانات أو شروط لم يحددها المعلم في هذا الطلب.',
+    'التزام الشروط: الشروط المذكورة في رسالة المستخدم عقد إلزامي. طبّق كل شرط حرفيًا كما كتبه المعلم، ولا تحذف أو تستبدل أو تفسّر شرطًا بما يخالفه. إذا تعارض شرط مع افتراض داخلي فالشرط هو الأولوية.',
+    '',
     'المنصة ستنسّق الاختبار في ملف Word رسمي بمقاس A4 وهوامش ضيقة على نمط القالب الرسمي. مهمتك كتابة محتوى الاختبار كاملًا وإرجاعه بصيغة JSON وفق المخطط أدناه، دون HTML أو أي شرح خارج JSON.',
     '',
     'مرونة الأقسام:',
@@ -250,6 +253,25 @@
       /(?:مع|ب)\s*صور(?:ة|تين|ات)?/i.test(text);
   }
 
+  function answerKeyCondition(value) {
+    const text = normalizeConditions(value).join('\n');
+    if (/(?:بدون|دون|بلا|من\s+غير|لا\s+(?:تضف|تضع|تستخدم|تدرج|تورد|تضيف|ترفق))\s*(?:أي\s+)?(?:مفتاح|الإجابات|الحلول|نموذج\s+إجابة)/i.test(text) ||
+        /no\s+(?:answer\s+key|solutions?|answers?)/i.test(text)) {
+      return false;
+    }
+    if (/(?:أرفق|أضف|ضع|مع|يتضمن|تضمن|تتضمن|أدرج|مطلوب)\s+(?:[^\n]{0,30})?(?:مفتاح(?:\s+الإجابة)?|الإجابات\s+الصحيحة|الحلول|نموذج\s+إجابة)/i.test(text) ||
+        /مفتاح\s+(?:الإجابة|إجابة)/i.test(text) ||
+        /answer\s+key/i.test(text)) {
+      return true;
+    }
+    return null;
+  }
+
+  function conditionsSpecifyExamType(value) {
+    const text = normalizeConditions(value).join('\n');
+    return /(?:اختبار|امتحان)\s*(?:الشهر|شهري|نصفي|نصف|نهائي|فصلي|وزاري|تجريبي|دوري|قصير|يومي)|(?:نهاية|نصف)\s*(?:الفصل|العام)|(?:الشهر|الفصل)\s+(?:الأول|الثاني|الثالث)|(?:final|midterm|monthly|quiz)\s+exam/i.test(text);
+  }
+
   function currentSchoolYear(now) {
     const date = now instanceof Date ? now : new Date();
     const year = date.getFullYear();
@@ -283,6 +305,7 @@
     lines.push('');
     lines.push('أنت حر تمامًا في عدد الأقسام وأنواعها وترتيبها وفق الشروط؛ وإن لم تحدد الشروط بنية الأقسام فطبّق البنية الرسمية الافتراضية المذكورة في تعليمات النظام.');
     lines.push('التزم حرفيًا بكل عدد أو نوع أو ترتيب أو علامة وردت في الشروط، ولا تضف أقسامًا أو أسئلة أو صورًا غير مطلوبة.');
+    lines.push('هذا طلب اختبار جديد مستقل تمامًا: لا تستخدم أي أسئلة أو أفكار أو مخططات من أي اختبار سابق، وأنشئ كل شيء من بيانات هذا الطلب وشروطه فقط.');
     lines.push('');
     lines.push('المادة المتضمنة في الاختبار:');
     if (includedContent) {
@@ -335,6 +358,8 @@
     normalizeConditions: normalizeConditions,
     isNoImagesCondition: isNoImagesCondition,
     isImagesRequested: isImagesRequested,
+    answerKeyCondition: answerKeyCondition,
+    conditionsSpecifyExamType: conditionsSpecifyExamType,
     currentSchoolYear: currentSchoolYear
   };
 });
