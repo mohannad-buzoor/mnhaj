@@ -182,19 +182,9 @@
     '10. يمكن وضع نص قراءة أو حالة أو مقدمة في passage على مستوى القسم مع أسئلة mcq أو trueFalse أو shortAnswer أو essay؛ استخدم هذه المرونة عند الحاجة دون إطالة مفرطة.',
     '',
     'الصور:',
-    '- لا تضف صورة إلا إذا كانت ضرورية للسؤال أو لفهم معطياته؛ لا تستخدم الصور للزينة أو لتكرار النص.',
-    '- قبل اختيار الصورة حدد السؤال الذي تخدمه وهدفها التعليمي الدقيق، واكتبه في goal بجملة قصيرة. ثم اكتب description وprompt (أو query حسب المصدر) بما يخدم ذلك الهدف دون كشف الإجابة.',
-    '- يمكن وضع image داخل أي سؤال (item.image) لصورة خاصة به، أو على مستوى القسم (section.image) لصورة مشتركة بين أسئلته. لا تضع أكثر من صورة واحدة في الموضع نفسه، وبحد أقصى 6 صور في الاختبار كله.',
-    '- اختر source بحسب الأنسب:',
-    '  • book: إذا كان المطلوب رسمًا أو شكلًا أو خريطة أو صورة من الكتاب المدرسي المقرر (تبحث المنصة في كتب المنهاج المتاحة)؛ اكتب query عربية قصيرة ودقيقة لوصف الشكل أو عنوانه كما قد يظهر في الكتاب.',
-    '  • internet: إذا كان المطلوب صورة واقعية (شخصية، حيوان، مكان، آلة، عمل فني) يفضل أن تكون متاحة على الإنترنت (تبحث المنصة في Wikimedia Commons)؛ اكتب query إنجليزية دقيقة.',
-    '  • ai: إذا كان المطلوب رسمًا تخطيطيًا أو مخططًا بسيطًا أو شكلًا هندسيًا يمكن رسمه كـ SVG؛ لا تستخدم ai للصور الفوتوغرافية أو الواقعية. اكتب prompt عربيًا دقيقًا يصف الرسم، واذكر التسميات العربية المطلوبة حرفيًا وأماكنها وألوانها إن لزم.',
-    '- حقول الصورة: source، goal (الهدف التعليمي من الصورة)، description (وصف عربي)، query أو prompt حسب المصدر، caption اختياري، placement (above أو below، والافتراضي above)، widthPercent (من 30 إلى 85، والافتراضي 55)، وaspect اختياري للرسوم (مثل 4:3).',
-    '- اجعل الصورة مرتبطة مباشرة بالسؤال، ولا تكشف الإجابة، ولا تطلب شعارات أو صورًا محمية أو صور أشخاص مقربين. لا ترسل روابط صور أو base64 أو id؛ المنصة تجلب الصورة وتدرجها.',
-    '- أمثلة image:',
-    '  {"source":"book","goal":"توضيح مراحل دورة الماء","description":"رسم توضيحي لدورة الماء في الطبيعة","query":"دورة الماء","caption":"دورة الماء في الطبيعة","placement":"above","widthPercent":55}',
-    '  {"source":"internet","goal":"إظهار شكل البركان الثائر","description":"صورة واقعية لبركان ثائر","query":"erupting volcano lava photograph","caption":"بركان ثائر","placement":"above","widthPercent":50}',
-    '  {"source":"ai","goal":"توضيح انتقال الماء بين الحالات في دورة الماء","description":"مخطط بسيط لدورة الماء مع التسميات العربية","prompt":"مخطط تعليمي مسطح لدورة الماء: بحر في الأسفل، شمس في الأعلى، سحابة، أسهم ملونة توضح التبخر والتكاثف والهطول، وتسميات عربية واضحة","caption":"دورة الماء","placement":"above","widthPercent":55,"aspect":"4:3"}',
+    '- لا تضع أي حقل image في هذه المرحلة؛ ستتم إضافة الصور في مرحلة مستقلة بعد اعتماد الأسئلة.',
+    '- اكتب الأسئلة مكتملة ومفهومة دون الاعتماد على وجود صورة. لا تكتب «في الشكل المجاور» أو ما يشابهه، ولا تكشف الإجابة.',
+    '- ستحدد مرحلة لاحقة الأسئلة التي تحتاج رسمًا أو صورة، ونوع المصدر الأنسب لها.',
     '',
     'قواعد الإخراج:',
     '11. حدد includeAnswerKey=true إذا طلبت الشروط مفتاح إجابة صراحةً، وإلا فاجعلها false.',
@@ -211,10 +201,10 @@
     '  "teacherName": "",',
     '  "includeAnswerKey": false,',
     '  "sections": [',
-    '    { "type": "mcq", "instruction": "اختر رمز الإجابة الصحيحة فيما يأتي:", "marksPerQuestion": 2, "items": [ { "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "image": { "source": "book", "goal": "...", "description": "...", "query": "...", "caption": "...", "placement": "above", "widthPercent": 55 } } ] },',
+    '    { "type": "mcq", "instruction": "اختر رمز الإجابة الصحيحة فيما يأتي:", "marksPerQuestion": 2, "items": [ { "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0 } ] },',
     '    { "type": "trueFalse", "instruction": "ضع إشارة (✓) أو (✗) أمام كل عبارة:", "marksPerQuestion": 1, "items": [ { "statement": "...", "answer": true } ] },',
     '    { "type": "fillBlank", "instruction": "أكمل الفراغات التالية:", "marksPerQuestion": 1, "items": [ { "statement": "... ___ ...", "answer": "..." } ] },',
-    '    { "type": "shortAnswer", "instruction": "أجب عن الأسئلة التالية:", "marksPerQuestion": 2, "passage": "", "image": { "source": "ai", "goal": "...", "description": "...", "prompt": "...", "caption": "...", "placement": "above", "widthPercent": 50, "aspect": "4:3" }, "items": [ { "question": "...", "answer": "...", "answerLines": 2 } ] },',
+    '    { "type": "shortAnswer", "instruction": "أجب عن الأسئلة التالية:", "marksPerQuestion": 2, "passage": "", "items": [ { "question": "...", "answer": "...", "answerLines": 2 } ] },',
     '    { "type": "essay", "instruction": "أجب عن الأسئلة التالية:", "marksPerQuestion": 5, "items": [ { "question": "...", "answer": "...", "answerLines": 5 } ] },',
     '    { "type": "matching", "instruction": "صل بخط بين العمودين:", "marksPerQuestion": 1, "pairs": [ { "left": "...", "right": "..." } ] },',
     '    { "type": "chart", "instruction": "تأمل الرسم البياني ثم أجب:", "marksPerQuestion": 1, "chart": { "title": "...", "labels": ["..."], "values": [0], "unit": "..." }, "items": [ { "question": "...", "answer": "..." } ] },',
@@ -325,12 +315,7 @@
     } else {
       lines.push('- لم تتوفر قائمة محتويات محلية؛ ومع ذلك التزم حصرًا بمقرر الفصل الدراسي ' + term + ' من كتاب الطالب، ولا تخلط بين الفصلين.');
     }
-    const conditionText = conditions.join('\n');
-    if (isNoImagesCondition(conditionText) || !isImagesRequested(conditionText)) {
-      lines.push('الشروط لا تطلب صورًا: لا تضع أي حقل image في الاختبار.');
-    } else {
-      lines.push('الشروط تطلب صورًا: أضف الصور المطلوبة فقط وفق قواعد الصور في تعليمات النظام (كتاب/إنترنت/رسم SVG) مع اختيار المصدر الأنسب.');
-    }
+    lines.push('لا تضع حقول image في هذه المرحلة؛ ستتم إضافة الصور لاحقًا بعد اعتماد الأسئلة، وفق شروط المعلم وحاجة كل سؤال.');
     lines.push('السنة الدراسية الحالية: ' + currentSchoolYear() + '.');
     lines.push('أعد النتيجة بصيغة JSON فقط وفق المخطط المحدد في تعليمات النظام.');
 
