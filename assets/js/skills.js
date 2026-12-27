@@ -130,6 +130,12 @@
         { key: 'grade', label: 'الصف', type: 'select', required: true, options: EXAM_GRADES },
         { key: 'term', label: 'الفصل الدراسي', type: 'select', required: true, options: EXAM_TERMS, dependsOn: 'grade' },
         { key: 'subject', label: 'المبحث', type: 'select', required: true, options: [], dependsOn: 'grade' },
+        {
+          key: 'includedContent', label: 'المادة المتضمنة في الاختبار', type: 'textarea', rows: 3, full: true,
+          dependsOn: 'grade',
+          hint: 'اختياري: اكتب الوحدات أو الدروس أو الموضوعات المطلوبة. إذا تُرك فارغًا فسيكون الاختبار من كامل مادة الفصل الدراسي المختار.',
+          placeholder: 'مثال: الوحدة الأولى والثانية\nأو: الكسور المتكافئة وجمع الكسور المتشابهة'
+        },
         { key: 'school', label: 'المدرسة', type: 'text', required: true, placeholder: 'مثال: مدرسة ...' },
         { key: 'directorate', label: 'مديرية التربية والتعليم / اللواء', type: 'text', required: true, placeholder: 'مثال: الزرقاء' },
         { key: 'finalMark', label: 'العلامة النهائية', type: 'number', required: true, default: 40, min: 1, max: 1000, placeholder: 'مثال: 40' },

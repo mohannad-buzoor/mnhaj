@@ -480,6 +480,7 @@ body.sidebar-open .sidebar-overlay { display: block; }
 /* ---------- Tool page ---------- */
 
 .tool-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.tool-layout.no-aside { grid-template-columns: minmax(0, 1fr); }
 
 .form-card { padding: 24px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }

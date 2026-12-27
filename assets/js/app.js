@@ -121,7 +121,6 @@
   let library = loadLibrary();
   let currentPreview = null;
   let serverExamAI = false;
-  let serverAIModel = 'DeepSeek';
 
   /* ---------------------------------------------------------
      أدوات مساعدة
@@ -212,7 +211,6 @@
     settings = loadSettings();
     library = loadLibrary();
     updateLibCount();
-    updateAIPill();
     updateSidebarUser();
   }
 
@@ -294,28 +292,14 @@
     if (view) view.textContent = library.length + ' ملف';
   }
 
-  function updateAIPill() {
-    const pill = $('aiPill');
-    if (!pill) return;
-    const on = isAIConfigured();
-    const label = on ? 'الذكاء الاصطناعي (DeepSeek)' : 'الذكاء الاصطناعي غير مفعّل';
-    pill.classList.toggle('on', on);
-    pill.innerHTML = '<span class="dot' + (on ? ' on' : '') + '"></span>' + label;
-    pill.title = on
-      ? 'جميع الأدوات تستخدم DeepSeek عبر خادم الموقع.'
-      : 'تعذّر الوصول إلى خدمة DeepSeek عبر خادم الموقع.';
-  }
-
   async function refreshServerAIStatus() {
     try {
       const res = await fetch('/api/health', { credentials: 'same-origin', cache: 'no-store' });
       const data = await res.json();
       serverExamAI = !!(data && data.examAI);
-      if (data && data.deepseek && data.deepseek.model) serverAIModel = data.deepseek.model;
     } catch (e) {
       serverExamAI = false;
     }
-    updateAIPill();
   }
 
   function closeSidebar() {
@@ -744,7 +728,6 @@
   --------------------------------------------------------- */
   function renderHome() {
     const view = $('view');
-    const aiOn = isAIConfigured();
     const sub = subscriptionStatus();
     const subActive = sub.status === 'active';
     const sorted = library.slice().sort(function (a, b) {
@@ -803,7 +786,7 @@
       '        <div class="mock-table"><i></i><i></i><i></i><i></i></div>' +
       '        <div class="mock-chip">✓ خطة درس جاهزة</div>' +
       '      </div>' +
-      '      <div class="mock-badge b1">🤖 أمر مخصص</div>' +
+      '      <div class="mock-badge b1">✓ معاينة فورية</div>' +
       '      <div class="mock-badge b2">🖨 PDF</div>' +
       '    </div>' +
       '  </section>' +
@@ -811,7 +794,6 @@
       '  <section class="stats-row">' +
       '    <div class="stat-card"><div class="stat-icon">🗂️</div><div><div class="stat-num">' + library.length + '</div><div class="stat-label">ملف محفوظ</div></div></div>' +
       '    <div class="stat-card"><div class="stat-icon">🧩</div><div><div class="stat-num">' + SKILLS.length + '</div><div class="stat-label">مهارة جاهزة</div></div></div>' +
-      '    <div class="stat-card"><div class="stat-icon">' + (aiOn ? '🤖' : '🔌') + '</div><div><div class="stat-num' + (aiOn ? ' ok' : '') + '">' + (aiOn ? 'مفعّل' : 'غير مفعّل') + '</div><div class="stat-label">الذكاء الاصطناعي • <a href="#/settings">ضبط</a></div></div></div>' +
       '  </section>' +
       (subActive
         ? ''
@@ -909,24 +891,14 @@
     return raw && typeof raw === 'object' ? raw : {};
   }
 
-  function updatePromptPreview(form, skill) {
-    const pre = $('promptPreview');
-    if (!pre || !skill.ai) return;
-    const data = collectFormData(skill, form);
-    if (typeof skill.ai.preview === 'function') {
-      pre.textContent = skill.ai.preview(data);
-      return;
-    }
-    const system = AI_SYSTEM + '\nأعد إجابة JSON صالحًا فقط تحتوي على المفاتيح التالية: ' + skill.ai.keys.join('، ') + '.';
-    pre.textContent = 'النظام:\n' + system + '\n\nالمستخدم:\n' + skill.ai.prompt(data);
-  }
-
   function setupExamDependentFields(form, initial) {
     const gradeEl = form.elements.grade;
     const termEl = form.elements.term;
     const subjectEl = form.elements.subject;
+    const contentEl = form.elements.includedContent;
     const termWrap = form.querySelector('[data-field="term"]');
     const subjectWrap = form.querySelector('[data-field="subject"]');
+    const contentWrap = form.querySelector('[data-field="includedContent"]');
     if (!gradeEl || !termEl || !subjectEl || !termWrap || !subjectWrap) return;
 
     const curriculum = window.MINHAJ_EXAM_PROMPT || {};
@@ -941,16 +913,18 @@
     }
 
     function toggleDependent(show) {
-      [termWrap, subjectWrap].forEach(function (wrap) {
+      [termWrap, subjectWrap, contentWrap].forEach(function (wrap) {
+        if (!wrap) return;
         wrap.style.display = show ? '' : 'none';
-        const select = wrap.querySelector('select');
-        if (select) select.disabled = !show;
+        const control = wrap.querySelector('select, textarea, input');
+        if (control) control.disabled = !show;
       });
     }
 
     gradeEl.addEventListener('change', function () {
       termEl.value = '';
       subjectEl.value = '';
+      if (contentEl) contentEl.value = '';
       fillSubjects(gradeEl.value, '');
       toggleDependent(!!gradeEl.value);
     });
@@ -991,33 +965,13 @@
     const hiddenFieldsHtml = hiddenFields.map(function (field) {
       return '<input type="hidden" id="f_' + field.key + '" name="' + field.key + '" value="' + esc(initial[field.key]) + '">';
     }).join('');
-    const aiFieldLabels = skill.ai.keys.map(function (key) { return fieldLabel(skill, key); }).join('، ');
-    const howHtml = (skill.how && skill.how.length
-      ? skill.how.map(function (step) { return '<li>' + esc(step) + '</li>'; })
-      : [
-          '<li>املأ البيانات الأساسية في النموذج.</li>',
-          '<li>يمكنك استخدام <strong>الذكاء الاصطناعي</strong> لتعبئة الحقول المقترحة، ثم تعديلها كما تريد.</li>',
-          '<li>اضغط <strong>«إنشاء المستند»</strong> لمعاينة القالب، ثم اطبعه أو حمّله أو احفظه في المكتبة.</li>'
-        ]).join('');
     const submitLabel = skill.submitLabel || '📄 إنشاء المستند';
     const formNote = isServerAI
-      ? '🤖 سيؤلف DeepSeek الاختبار ويجهّز الصور اللازمة ثم يفتح المعاينة.'
-      : (aiOn ? '✨ سيُقترح المحتوى عبر DeepSeek ثم يبقى قابلًا للتعديل.' : '💡 القوالب تعمل مباشرة بدون ذكاء اصطناعي.');
+      ? 'سيُجهّز الاختبار مع الصور اللازمة ثم تُفتح المعاينة.'
+      : (aiOn ? 'ستُقترح الحقول ثم تبقى قابلة للتعديل.' : 'املأ الحقول ثم اضغط الزر لإنشاء المستند.');
     const aiButtonHtml = isServerAI
       ? ''
       : '<button type="button" class="btn sparkle" id="btnAI">' + esc(skill.ai.label || '✨ اقتراح المحتوى') + '</button>';
-    const aiCardHtml = isServerAI
-      ? '<div class="card aside-card ai-card on">' +
-        '<h3>🤖 الذكاء الاصطناعي (DeepSeek)</h3>' +
-        '<p>توليد الاختبار يستخدم خدمة DeepSeek عبر خادم الموقع، ويحدد الصور المطلوبة ويجلبها من الكتاب أو الإنترنت أو يرسمها بصيغة SVG. مفتاح DeepSeek يُضبط في ملف .env على الخادم، ولا تحتاج إلى إدخاله في المتصفح.</p>' +
-        '</div>'
-      : '<div class="card aside-card ai-card' + (aiOn ? ' on' : '') + '">' +
-        '<h3>' + (aiOn ? '🤖 الذكاء الاصطناعي مفعّل' : '🔌 الذكاء الاصطناعي غير مفعّل') + '</h3>' +
-        '<p>' + (aiOn
-          ? 'المزوّد: DeepSeek عبر خادم الموقع (' + esc(serverAIModel) + '). سيُستخدم أمر مخصص لهذه المهارة لتعبئة: ' + esc(aiFieldLabels) + '.'
-          : 'تعذّر الوصول إلى خدمة DeepSeek عبر خادم الموقع. القوالب تعمل بدون ذكاء اصطناعي.') + '</p>' +
-        '<a class="link" href="#/settings">' + (aiOn ? 'عرض حالة الذكاء الاصطناعي' : 'حالة الخدمة ←') + '</a>' +
-        '</div>';
 
     view.innerHTML =
       '<div class="page tool-page">' +
@@ -1029,7 +983,7 @@
       '    </div>' +
       '    <div class="page-actions"><a class="btn ghost" href="#/home">← كل المهارات</a></div>' +
       '  </div>' +
-      '  <div class="tool-layout">' +
+      '  <div class="tool-layout no-aside">' +
       '    <form id="toolForm" class="card form-card">' +
       '      <div class="form-grid">' + fieldsHtml + '</div>' +
       hiddenFieldsHtml +
@@ -1040,26 +994,11 @@
       '        <span class="form-note">' + esc(formNote) + '</span>' +
       '      </div>' +
       '    </form>' +
-      '    <aside class="tool-aside">' +
-      '      <div class="card aside-card">' +
-      '        <h3>ℹ️ كيف تعمل المهارة؟</h3>' +
-      '        <ol class="how-list">' +
-      howHtml +
-      '        </ol>' +
-      '      </div>' +
-      aiCardHtml +
-      '      <details class="card aside-card prompt-card" id="promptCard">' +
-      '        <summary>📜 الأمر المخصص لهذه المهارة</summary>' +
-      '        <p class="prompt-note">هذا هو نص الأمر الذي سيُرسل للذكاء الاصطناعي مع بياناتك.</p>' +
-      '        <pre id="promptPreview"></pre>' +
-      '      </details>' +
-      '    </aside>' +
       '  </div>' +
       '</div>';
 
     const form = $('toolForm');
     if (skill.id === 'exams') setupExamDependentFields(form, initial);
-    updatePromptPreview(form, skill);
 
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -1124,18 +1063,9 @@
     const onFormChange = debounce(function () {
       if (!form.isConnected) return;
       saveDraft(skill, collectFormData(skill, form));
-      const promptCard = $('promptCard');
-      if (promptCard && promptCard.open) updatePromptPreview(form, skill);
     }, 350);
     form.addEventListener('input', onFormChange);
     form.addEventListener('change', onFormChange);
-
-    const promptCard = $('promptCard');
-    if (promptCard) {
-      promptCard.addEventListener('toggle', function () {
-        if (promptCard.open) updatePromptPreview(form, skill);
-      });
-    }
 
     const aiBtn = $('btnAI');
     if (aiBtn) {
@@ -1252,6 +1182,7 @@
           subject: data.subject,
           grade: data.grade,
           term: data.term,
+          includedContent: data.includedContent,
           school: data.school,
           directorate: data.directorate,
           finalMark: data.finalMark,
@@ -1334,7 +1265,6 @@
       });
       if (!filled) throw new Error('لم يصل محتوى صالح من مزوّد الذكاء الاصطناعي.');
       saveDraft(skill, collectFormData(skill, form));
-      updatePromptPreview(form, skill);
       toast('تم اقتراح المحتوى وتعبئة الحقول. عدّل ما تشاء ثم أنشئ المستند.', 'ok');
     } catch (err) {
       toast(err && err.message ? err.message : 'تعذر التوليد بالذكاء الاصطناعي.', 'error');
@@ -1608,11 +1538,10 @@
   --------------------------------------------------------- */
   function renderSettings() {
     const view = $('view');
-    const aiOn = isAIConfigured();
 
     view.innerHTML =
       '<div class="page">' +
-      '  <div class="page-head"><div><div class="breadcrumb">منهاج</div><h1>الإعدادات</h1><p>بيانات المعلم والمدرسة التي تظهر في ترويسة المستندات، وحالة الذكاء الاصطناعي.</p></div></div>' +
+      '  <div class="page-head"><div><div class="breadcrumb">منهاج</div><h1>الإعدادات</h1><p>بيانات المعلم والمدرسة التي تظهر في ترويسة المستندات.</p></div></div>' +
       '  <form id="settingsForm" class="settings-grid">' +
       '    <section class="card">' +
       '      <h2 class="card-title">👤 بيانات المعلم والمدرسة</h2>' +
@@ -1621,15 +1550,6 @@
       '        <div class="field"><label for="setTeacher">اسم المعلم</label><input type="text" id="setTeacher" name="teacher" value="' + esc(settings.teacher) + '" placeholder="مثال: أ. محمد علي" autocomplete="off"></div>' +
       '        <div class="field"><label for="setSchool">المدرسة</label><input type="text" id="setSchool" name="school" value="' + esc(settings.school) + '" placeholder="مثال: مدرسة النور الابتدائية" autocomplete="off"></div>' +
       '        <div class="field"><label for="setYear">العام الدراسي</label><input type="text" id="setYear" name="year" value="' + esc(settings.year) + '" placeholder="مثال: 1447 / 1448هـ" autocomplete="off"></div>' +
-      '      </div>' +
-      '    </section>' +
-      '    <section class="card">' +
-      '      <h2 class="card-title">🤖 الذكاء الاصطناعي</h2>' +
-      '      <p class="card-sub">جميع أدوات الموقع (المهارات السبع وأداة الاختبارات والصور) تستخدم DeepSeek عبر خادم الموقع.</p>' +
-      '      <div class="ai-note">المزوّد: DeepSeek — النموذج: ' + esc(serverAIModel) + '<br>المفتاح محفوظ في ملف .env على الخادم ولا يظهر في المتصفح. الحالة: ' + (aiOn ? 'متصل' : 'غير متاح حاليًا') + '.</div>' +
-      '      <div class="settings-ai-actions">' +
-      '        <button type="button" class="btn ghost" id="btnTestAI">اختبار الاتصال</button>' +
-      '        <span class="test-result" id="aiTestResult"></span>' +
       '      </div>' +
       '    </section>' +
       '    <div class="settings-actions">' +
@@ -1647,36 +1567,13 @@
       settings.year = $('setYear').value.trim();
       settings.ai = clone(DEFAULT_SETTINGS.ai);
       saveJSON(settingsStorageKey(), settings);
-      updateAIPill();
       toast('تم حفظ الإعدادات.', 'ok');
-    });
-
-    const testBtn = $('btnTestAI');
-    testBtn.addEventListener('click', async function () {
-      const result = $('aiTestResult');
-      testBtn.disabled = true;
-      result.textContent = 'جارٍ اختبار الاتصال بـ DeepSeek...';
-      result.style.color = '';
-      try {
-        await chatCompletion(null, [
-          { role: 'system', content: 'أعد JSON صالحًا فقط.' },
-          { role: 'user', content: 'أعد {"ok":true}.' }
-        ], { format: 'json' });
-        result.textContent = '✅ الاتصال ناجح — DeepSeek يستجيب عبر خادم الموقع.';
-        result.style.color = '#0f766e';
-      } catch (err) {
-        result.textContent = '❌ ' + (err && err.message ? err.message : 'تعذر الاتصال.');
-        result.style.color = '#b91c1c';
-      } finally {
-        testBtn.disabled = false;
-      }
     });
 
     $('resetSettings').addEventListener('click', function () {
       if (!window.confirm('استعادة الإعدادات الافتراضية؟ سيتم مسح بيانات المعلم والمدرسة من هذا المتصفح.')) return;
       settings = clone(DEFAULT_SETTINGS);
       saveJSON(settingsStorageKey(), settings);
-      updateAIPill();
       renderRoute();
       toast('تمت استعادة الإعدادات الافتراضية.', 'ok');
     });
@@ -1696,9 +1593,6 @@
         return;
       }
       if (e.target.closest('.nav-item')) closeSidebar();
-    });
-    $('aiPill').addEventListener('click', function () {
-      location.hash = '#/settings';
     });
 
     const view = $('view');
