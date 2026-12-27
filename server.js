@@ -34,9 +34,10 @@ const store = require('./lib/store');
 })();
 
 const examService = require('./lib/exam-service');
-const examDocx = require('./lib/exam-docx');
 const examImages = require('./lib/exam-images');
 const deepseek = require('./lib/deepseek');
+const pdf = require('./lib/pdf');
+const drive = require('./lib/drive');
 
 const ROOT = __dirname;
 const DEFAULT_PORT = Number(process.env.PORT) || 5173;
@@ -50,6 +51,7 @@ const ADMIN_SESSION_DAYS = 7;
 const USER_COOKIE = 'minhaj_session';
 const ADMIN_COOKIE = 'minhaj_admin';
 const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 28 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MIME = {
@@ -164,18 +166,19 @@ function sendText(res, status, text, contentType) {
   res.end(body);
 }
 
-function sendDownload(res, buffer, contentType, filename) {
+function sendDownload(res, buffer, contentType, filename, disposition) {
   if (res.writableEnded) return;
-  const safeName = String(filename || 'exam.docx')
+  const safeName = String(filename || 'ملف.pdf')
     .replace(/[\r\n"\\/:*?<>|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 120) || 'exam.docx';
+    .slice(0, 120) || 'ملف.pdf';
   const encoded = encodeURIComponent(safeName);
+  const fallback = safeName.replace(/[^\x20-\x7e]/g, '_') || 'file.pdf';
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': buffer.length,
-    'Content-Disposition': 'attachment; filename="exam.docx"; filename*=UTF-8\'\'' + encoded,
+    'Content-Disposition': (disposition || 'attachment') + '; filename="' + fallback + '"; filename*=UTF-8\'\'' + encoded,
     'Cache-Control': 'no-store'
   });
   res.end(buffer);
@@ -212,7 +215,8 @@ function clearCookieHeader(name) {
   return security.serializeCookie(name, '', { maxAge: 0, secure: SECURE_COOKIES, sameSite: 'Lax' });
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes) {
+  const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_JSON_BYTES;
   return new Promise(function (resolve, reject) {
     const contentType = String(req.headers['content-type'] || '');
     if (contentType && !/^application\/json\b/i.test(contentType)) {
@@ -226,7 +230,7 @@ function readJsonBody(req) {
     req.on('data', function (chunk) {
       if (failed) return;
       size += chunk.length;
-      if (size > MAX_JSON_BYTES) {
+      if (size > limit) {
         failed = true;
         reject(new ApiError(413, 'حجم البيانات كبير جدًا.'));
         req.resume();
@@ -357,6 +361,58 @@ function requireAiAccess(req) {
   return auth;
 }
 
+function requireFileAccess(req) {
+  const auth = requireUser(req);
+  requireCsrf(req, auth.session);
+  const access = store.computeAccess(db, auth.user.id, nowIso());
+  if (!access.allowed) {
+    fail(403, 'تصدير المستندات متاح للمشتركين أو الحسابات ذات الوصول الخاص.', 'SUBSCRIPTION_REQUIRED');
+  }
+  return auth;
+}
+
+function getDriveToken(req) {
+  const header = String(req.headers.authorization || '');
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  let token = match ? match[1].trim() : '';
+  if (!token) token = String(req.headers['x-google-drive-token'] || '').trim();
+  if (!token || token.length < 20 || token.length > 4096) {
+    fail(401, 'اربط Google Drive أولًا لحفظ ملفاتك وقراءتها.', 'DRIVE_CONNECT_REQUIRED');
+  }
+  return token;
+}
+
+function driveMetaFromPdf(body) {
+  const meta = body && body.meta && typeof body.meta === 'object' ? body.meta : {};
+  return {
+    teacherName: cleanText(meta.teacherName, 160),
+    subject: cleanText(meta.subject, 120),
+    grade: cleanText(meta.grade, 80),
+    school: cleanText(meta.school, 160),
+    term: cleanText(meta.term, 80)
+  };
+}
+
+async function buildDocumentPdf(body) {
+  const html = body && typeof body.html === 'string' ? body.html : '';
+  if (!html.trim()) fail(400, 'محتوى المستند مطلوب لإنشاء PDF.');
+  const title = cleanText(body && body.title, 160) || 'ملف';
+  try {
+    const buffer = await pdf.renderPdf({ html: html, title: title, meta: driveMetaFromPdf(body) });
+    return { buffer: buffer, title: title };
+  } catch (err) {
+    if (err instanceof pdf.PdfError) {
+      fail(err.code === 'HTML_TOO_LARGE' ? 413 : 503, err.message, err.code);
+    }
+    throw err;
+  }
+}
+
+function asDriveApiError(err) {
+  if (err instanceof drive.DriveError) fail(err.status || 502, err.message, err.code);
+  throw err;
+}
+
 function asExamApiError(err) {
   if (err && (err instanceof examService.ExamError || err.name === 'ExamError')) {
     fail(err.status || 400, err.message, err.code);
@@ -477,7 +533,7 @@ async function handleApi(req, res, pathname, url) {
     return;
   }
 
-  /* ---------- أداة الاختبارات (DeepSeek ثم Word) ---------- */
+  /* ---------- أداة الاختبارات (DeepSeek ثم PDF) ---------- */
   if (method === 'POST' && pathname === '/api/exams/generate') {
     requireExamAccess(req);
     const body = await readJsonBody(req);
@@ -513,22 +569,71 @@ async function handleApi(req, res, pathname, url) {
     return;
   }
 
-  if (method === 'POST' && pathname === '/api/exams/docx') {
-    requireExamAccess(req);
-    const body = await readJsonBody(req);
-    let exam;
+  /* ---------- تصدير أي مستند معاينة إلى PDF ---------- */
+  if (method === 'POST' && pathname === '/api/files/pdf') {
+    requireFileAccess(req);
+    const body = await readJsonBody(req, MAX_DOCUMENT_BYTES);
+    const built = await buildDocumentPdf(body);
+    sendDownload(res, built.buffer, 'application/pdf', built.title + '.pdf');
+    return;
+  }
+
+  /* ---------- مكتبة المعلم على Google Drive ---------- */
+  if (method === 'GET' && pathname === '/api/drive/library') {
+    requireUser(req);
+    const token = getDriveToken(req);
     try {
-      exam = examService.normalizeExam(body && body.exam);
+      const result = await drive.listLibrary(token);
+      sendJson(res, 200, { ok: true, items: result.items, folderId: result.folderId });
     } catch (err) {
-      asExamApiError(err);
+      asDriveApiError(err);
     }
-    const buffer = await examDocx.buildExamDocx(exam);
-    sendDownload(
-      res,
-      buffer,
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      (exam.title || 'اختبار') + '.docx'
-    );
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/drive/library') {
+    requireFileAccess(req);
+    const token = getDriveToken(req);
+    const body = await readJsonBody(req, MAX_DOCUMENT_BYTES);
+    const built = await buildDocumentPdf(body);
+    try {
+      const item = await drive.savePdfToLibrary(token, {
+        title: built.title,
+        buffer: built.buffer,
+        skillId: cleanText(body && body.skillId, 80) || null,
+        mode: cleanText(body && body.mode, 30) || 'print'
+      });
+      sendJson(res, 201, { ok: true, item: item });
+    } catch (err) {
+      asDriveApiError(err);
+    }
+    return;
+  }
+
+  const driveFileMatch = pathname.match(/^\/api\/drive\/library\/([^/]+)\/file$/);
+  if (method === 'GET' && driveFileMatch) {
+    requireUser(req);
+    const token = getDriveToken(req);
+    let file;
+    try {
+      file = await drive.getPdfFromLibrary(token, decodeURIComponent(driveFileMatch[1]));
+    } catch (err) {
+      asDriveApiError(err);
+    }
+    sendDownload(res, file.buffer, 'application/pdf', (file.item.title || 'ملف') + '.pdf', 'inline');
+    return;
+  }
+
+  const driveItemMatch = pathname.match(/^\/api\/drive\/library\/([^/]+)$/);
+  if (method === 'DELETE' && driveItemMatch) {
+    requireFileAccess(req);
+    const token = getDriveToken(req);
+    try {
+      await drive.deletePdfFromLibrary(token, decodeURIComponent(driveItemMatch[1]));
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      asDriveApiError(err);
+    }
     return;
   }
 

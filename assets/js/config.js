@@ -3,10 +3,13 @@
    عدّل القيم التالية قبل نشر الموقع:
 
    googleClientId:
-     معرّف عميل Google OAuth (Web application) لتفعيل تسجيل الدخول عبر Google.
-     من Google Cloud Console > Google Auth Platform > Clients
+     معرّف عميل Google OAuth (Web application) لتفعيل تسجيل الدخول عبر Google
+     وربط Google Drive. من Google Cloud Console > Google Auth Platform > Clients
      ولا تنسَ إضافة نطاق الموقع (مثل http://localhost:5173) إلى
      Authorized JavaScript origins.
+     لتفعيل حفظ الملفات في Drive: فعّل Google Drive API، وأضف الصلاحيتين
+     drive.file و drive.appdata في OAuth consent screen. لا يحتاج ربط Drive
+     إلى Client Secret؛ يتم طلب Access Token من المتصفح.
 
    allowDemoLogin:
      true  = السماح بالدخول التجريبي (مناسب للتجربة).
@@ -31,7 +34,7 @@ window.MINHAJ_CONFIG = {
       features: [
         'جميع مهارات المعلم السبع',
         'توليد المحتوى بالذكاء الاصطناعي',
-        'طباعة PDF وتحميل HTML',
+        'تصدير PDF وحفظ في Google Drive',
         'مكتبة ملفات منفصلة لحسابك',
         'وصول لمدة 120 يومًا'
       ]
@@ -48,7 +51,7 @@ window.MINHAJ_CONFIG = {
       features: [
         'جميع مهارات المعلم السبع',
         'توليد المحتوى بالذكاء الاصطناعي',
-        'طباعة PDF وتحميل HTML',
+        'تصدير PDF وحفظ في Google Drive',
         'مكتبة ملفات منفصلة لحسابك',
         'وصول لمدة 365 يومًا',
         'تغطية كاملة للسنة الدراسية'

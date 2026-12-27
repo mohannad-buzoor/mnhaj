@@ -118,7 +118,8 @@
 
   migrateLegacyStorage();
   let settings = loadSettings();
-  let library = loadLibrary();
+  let library = [];
+  let legacyLibrary = loadLibrary();
   let currentPreview = null;
   let serverExamAI = false;
 
@@ -209,9 +210,60 @@
   function refreshUserStorage() {
     migrateLegacyStorage();
     settings = loadSettings();
-    library = loadLibrary();
+    legacyLibrary = loadLibrary();
+    library = [];
     updateLibCount();
     updateSidebarUser();
+  }
+
+  function driveAvailable() {
+    return !!(window.MinhajDrive && window.MinhajDrive.isConnected());
+  }
+
+  async function refreshDriveLibrary(options) {
+    const opts = options || {};
+    if (!window.MinhajDrive || !window.MinhajDrive.isConnected()) {
+      library = [];
+      updateLibCount();
+      return true;
+    }
+    try {
+      const data = await window.MinhajDrive.listLibrary();
+      library = Array.isArray(data && data.items) ? data.items : [];
+      updateLibCount();
+      if (!opts.silent && (location.hash === '#/library' || location.hash === '#/home')) renderRoute();
+      return true;
+    } catch (err) {
+      const code = err && err.code ? err.code : '';
+      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_CONNECT_REQUIRED') {
+        if (window.MinhajDrive) window.MinhajDrive.disconnect();
+        library = [];
+        updateLibCount();
+        if (!opts.silent) toast('انتهت صلاحية اتصال Google Drive. أعد ربطه من مكتبة الملفات.', 'warn');
+      } else if (!opts.silent) {
+        toast(err && err.message ? err.message : 'تعذر تحميل مكتبة Google Drive.', 'error');
+      }
+      if (!opts.silent && (location.hash === '#/library' || location.hash === '#/home')) renderRoute();
+      if (opts.throwOnError) throw err;
+      return false;
+    }
+  }
+
+  async function ensureDriveConnection() {
+    if (!window.MinhajDrive) throw new Error('خدمة Google Drive غير محمّلة.');
+    if (window.MinhajDrive.isConnected()) return;
+    await window.MinhajDrive.connect();
+  }
+
+  function pdfMetaFor(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    return {
+      teacherName: String(d.teacherName || d.teacher || d.teacher_name || settings.teacher || '').trim(),
+      subject: String(d.subject || d.course || d.lessonSubject || d.material || d.section || '').trim(),
+      grade: String(d.grade || d.className || d.classNameLabel || d.class || '').trim(),
+      school: String(d.school || d.schoolName || settings.school || '').trim(),
+      term: String(d.term || '').trim()
+    };
   }
 
   /* ---------------------------------------------------------
@@ -383,7 +435,7 @@
   /* ---------------------------------------------------------
      تسجيل الدخول
   --------------------------------------------------------- */
-  function completeLogin() {
+  async function completeLogin() {
     refreshUserStorage();
     let next = '#/home';
     try {
@@ -393,11 +445,13 @@
     } catch (e) {
       /* تجاهل */
     }
+    await refreshDriveLibrary({ silent: true });
     location.hash = next;
   }
 
   async function handleLogout() {
     if (!window.confirm('هل تريد تسجيل الخروج من حسابك؟')) return;
+    if (window.MinhajDrive) window.MinhajDrive.disconnect();
     if (window.MinhajAuth) await window.MinhajAuth.logout();
     try {
       sessionStorage.removeItem('minhaj.next');
@@ -764,7 +818,7 @@
       '    <div class="hero-copy">' +
       '      <span class="eyebrow">✨ مساعد المعلم الذكي</span>' +
       '      <h1>وفّر ساعات من التحضير،<br><span class="hl">وخلّي تركيزك على طلابك.</span></h1>' +
-      '      <p>منهاج يجمع لك أدوات المعلم في مكان واحد: خطط دروس، أوراق عمل واختبارات، خطط فصلية، دروس تفاعلية، سلالم تقدير، قوائم شطب، وسجلات أداء — بأوامر ذكاء اصطناعي مخصصة وقوالب HTML جاهزة للطباعة.</p>' +
+      '      <p>منهاج يجمع لك أدوات المعلم في مكان واحد: خطط دروس، أوراق عمل واختبارات، خطط فصلية، دروس تفاعلية، سلالم تقدير، قوائم شطب، وسجلات أداء — بأوامر ذكاء اصطناعي مخصصة وقوالب جاهزة للطباعة بصيغة PDF.</p>' +
       '      <div class="hero-actions">' +
       (subActive
         ? '<a class="btn primary lg" href="#/tool/lesson-plan">ابدأ بخطة درس ←</a>'
@@ -773,7 +827,7 @@
       '      </div>' +
       '      <div class="hero-points">' +
       '        <span>✓ قوالب عربية RTL جاهزة للطباعة</span>' +
-      '        <span>✓ حفظ وتنزيل بصيغة HTML</span>' +
+      '        <span>✓ تصدير PDF وحفظ في Google Drive</span>' +
       '        <span>✓ تعمل القوالب حتى بدون ذكاء اصطناعي</span>' +
       '      </div>' +
       '    </div>' +
@@ -1285,25 +1339,20 @@
       mode: opts.mode || 'print',
       saved: !!opts.saved,
       docId: opts.docId || null,
-      source: opts.source || null
+      source: opts.source || null,
+      meta: opts.meta || pdfMetaFor(opts.source && opts.source.data)
     };
 
     $('previewTitle').textContent = currentPreview.title;
     $('previewBadge').textContent = currentPreview.mode === 'interactive' ? 'درس تفاعلي' : 'معاينة المستند';
     $('btnPrint').style.display = currentPreview.mode === 'interactive' ? 'none' : '';
 
-    const wordBtn = $('btnDownloadWord');
-    if (wordBtn) {
-      const hasExamData = !!(currentPreview.source && currentPreview.source.data && currentPreview.source.data.examData);
-      wordBtn.style.display = hasExamData ? '' : 'none';
-    }
-
     const saveBtn = $('btnSave');
     if (currentPreview.saved) {
-      saveBtn.textContent = '✓ محفوظ';
+      saveBtn.textContent = '✓ محفوظ في Drive';
       saveBtn.disabled = true;
     } else {
-      saveBtn.textContent = '💾 حفظ في المكتبة';
+      saveBtn.textContent = '☁️ حفظ في Google Drive';
       saveBtn.disabled = false;
     }
 
@@ -1340,78 +1389,36 @@
       .slice(0, 80) || 'مستند';
   }
 
-  function downloadCurrent() {
-    if (!currentPreview) return;
-    const blob = new Blob([currentPreview.html], { type: 'text/html;charset=utf-8' });
+  function triggerFileDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = sanitizeFileName(currentPreview.title) + '.html';
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 6000);
-    toast('تم تنزيل الملف.', 'ok');
   }
 
-  async function downloadCurrentWord() {
+  async function downloadCurrent() {
     if (!currentPreview) return;
-    const sourceData = currentPreview.source && currentPreview.source.data;
-    const raw = sourceData && sourceData.examData;
-    if (!raw) {
-      toast('لا تتوفر بيانات اختبار لإنشاء ملف Word.', 'warn');
-      return;
-    }
-
-    let exam;
-    try {
-      exam = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    } catch (e) {
-      toast('بيانات الاختبار غير صالحة.', 'error');
-      return;
-    }
-
-    const btn = $('btnDownloadWord');
+    const btn = $('btnDownload');
     const oldHTML = btn ? btn.innerHTML : '';
-    const title = currentPreview.title;
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = '<span class="spinner"></span> تجهيز Word...';
+      btn.innerHTML = '<span class="spinner"></span> تجهيز PDF...';
     }
-
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      const csrf = window.MinhajAuth && typeof window.MinhajAuth.getCsrfToken === 'function'
-        ? window.MinhajAuth.getCsrfToken()
-        : null;
-      if (csrf) headers['X-CSRF-Token'] = csrf;
-
-      const res = await fetch('/api/exams/docx', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: headers,
-        body: JSON.stringify({ exam: exam })
+      const blob = await window.MinhajDrive.downloadPdf({
+        html: currentPreview.html,
+        title: currentPreview.title,
+        meta: currentPreview.meta || pdfMetaFor(currentPreview.source && currentPreview.source.data)
       });
-
-      let payload = null;
-      if (!res.ok) {
-        try { payload = await res.json(); } catch (e) { payload = null; }
-        throw new Error(payload && payload.error ? payload.error : 'تعذر إنشاء ملف Word.');
-      }
-
-      const blob = await res.blob();
-      if (!blob || !blob.size) throw new Error('تعذر إنشاء ملف Word.');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = sanitizeFileName(title) + '.docx';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 6000);
-      toast('تم تجهيز ملف Word.', 'ok');
+      if (!blob || !blob.size) throw new Error('تعذر إنشاء ملف PDF.');
+      triggerFileDownload(blob, sanitizeFileName(currentPreview.title) + '.pdf');
+      toast('تم تجهيز ملف PDF.', 'ok');
     } catch (err) {
-      toast(err && err.message ? err.message : 'تعذر إنشاء ملف Word.', 'error');
+      toast(err && err.message ? err.message : 'تعذر إنشاء ملف PDF.', 'error');
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -1431,31 +1438,86 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
 
-  function saveCurrentToLibrary() {
+  async function saveCurrentToLibrary() {
     if (!currentPreview || currentPreview.saved) return;
-    const doc = {
-      id: 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-      skillId: currentPreview.source && currentPreview.source.skillId ? currentPreview.source.skillId : null,
-      title: currentPreview.title,
-      html: currentPreview.html,
-      mode: currentPreview.mode,
-      examData: currentPreview.source && currentPreview.source.data && currentPreview.source.data.examData
-        ? currentPreview.source.data.examData
-        : null,
-      createdAt: new Date().toISOString()
-    };
-    library.unshift(doc);
-    if (!saveJSON(libraryStorageKey(), library)) {
-      library.shift();
-      return;
-    }
-    currentPreview.saved = true;
-    currentPreview.docId = doc.id;
     const saveBtn = $('btnSave');
-    saveBtn.textContent = '✓ محفوظ';
-    saveBtn.disabled = true;
-    updateLibCount();
-    toast('تم حفظ المستند في المكتبة.', 'ok');
+    const oldHTML = saveBtn ? saveBtn.innerHTML : '';
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span class="spinner"></span> حفظ في Google Drive...';
+    }
+    try {
+      await ensureDriveConnection();
+      const payload = {
+        title: currentPreview.title,
+        skillId: currentPreview.source && currentPreview.source.skillId ? currentPreview.source.skillId : null,
+        mode: currentPreview.mode,
+        html: currentPreview.html,
+        meta: currentPreview.meta || pdfMetaFor(currentPreview.source && currentPreview.source.data)
+      };
+      const result = await window.MinhajDrive.saveToDrive(payload);
+      const item = result && result.item ? result.item : null;
+      if (!item || !item.id) throw new Error('تعذر حفظ الملف في Google Drive.');
+      if (!library.some(function (doc) { return doc.id === item.id; })) library.unshift(item);
+      currentPreview.saved = true;
+      currentPreview.docId = item.id;
+      if (saveBtn) {
+        saveBtn.textContent = '✓ محفوظ في Drive';
+        saveBtn.disabled = true;
+      }
+      updateLibCount();
+      toast('تم حفظ ملف PDF في Google Drive.', 'ok');
+    } catch (err) {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = oldHTML || '☁️ حفظ في Google Drive';
+      }
+      const message = err && err.code === 'DRIVE_CONNECT_CANCELLED'
+        ? 'لم يتم ربط Google Drive. يمكنك حفظ النسخة PDF على جهازك بدلًا من ذلك.'
+        : (err && err.message ? err.message : 'تعذر حفظ الملف في Google Drive.');
+      toast(message, 'error');
+    }
+  }
+
+  function libraryTitleFor(id) {
+    const doc = library.find(function (d) { return d.id === id; });
+    return doc ? doc.title : 'ملف';
+  }
+
+  async function openLibraryPdf(id) {
+    const doc = library.find(function (d) { return d.id === id; });
+    if (!doc) return;
+    let win = null;
+    try {
+      win = window.open('', '_blank');
+    } catch (e) { win = null; }
+    try {
+      await ensureDriveConnection();
+      const blob = await window.MinhajDrive.fetchLibraryPdf(id);
+      const url = URL.createObjectURL(blob);
+      if (win) {
+        win.location.href = url;
+      } else {
+        triggerFileDownload(blob, sanitizeFileName(doc.title) + '.pdf');
+      }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+    } catch (err) {
+      if (win) { try { win.close(); } catch (e) { /* تجاهل */ } }
+      toast(err && err.message ? err.message : 'تعذر فتح الملف من Google Drive.', 'error');
+    }
+  }
+
+  async function downloadLibraryPdf(id) {
+    const doc = library.find(function (d) { return d.id === id; });
+    if (!doc) return;
+    try {
+      await ensureDriveConnection();
+      const blob = await window.MinhajDrive.fetchLibraryPdf(id);
+      triggerFileDownload(blob, sanitizeFileName(doc.title) + '.pdf');
+      toast('تم تنزيل PDF.', 'ok');
+    } catch (err) {
+      toast(err && err.message ? err.message : 'تعذر تنزيل الملف من Google Drive.', 'error');
+    }
   }
 
   /* ---------------------------------------------------------
@@ -1463,9 +1525,34 @@
   --------------------------------------------------------- */
   function renderLibrary() {
     const view = $('view');
+    const connected = driveAvailable();
     const docs = library.slice().sort(function (a, b) {
       return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
     });
+    const legacyCount = legacyLibrary.length;
+
+    const head =
+      '<div class="page-head">' +
+      '  <div><div class="breadcrumb">منهاج</div><h1>مكتبة الملفات</h1>' +
+      '  <p>ملفات PDF محفوظة في Google Drive الخاص بك، ويُستخدم Drive قاعدة بيانات لمكتبتك.</p></div>' +
+      '  <div class="page-actions"><a class="btn primary" href="#/home">＋ ملف جديد</a></div>' +
+      '</div>';
+
+    if (!connected) {
+      view.innerHTML =
+        '<div class="page">' + head +
+        '  <div class="card drive-connect-card">' +
+        '    <div class="drive-connect-icon">☁️</div>' +
+        '    <h2>اربط Google Drive الخاص بك</h2>' +
+        '    <p>ستُحفظ ملفات PDF التي تنشئها في مجلد «منهاج — ملفاتي» داخل Google Drive، وتُقرأ مكتبتك من Drive على أي جهاز بعد ربط الحساب نفسه.</p>' +
+        '    <p class="drive-note">لا يستطيع الموقع رؤية بقية ملفات Drive؛ الصلاحية محصورة في الملفات التي ينشئها التطبيق وبياناته.</p>' +
+        '    <p class="drive-note">إن ظهر خطأ في الربط: أضف النطاق <strong dir="ltr">' + esc(location.origin) + '</strong> إلى Authorized JavaScript origins، وفعّل Google Drive API، وأضف صلاحيتي drive.file و drive.appdata في Google Cloud.</p>' +
+        (legacyCount ? '    <p class="drive-note">لديك ' + legacyCount + ' ملفًا محفوظًا سابقًا في هذا المتصفح؛ سيمكنك نقلها إلى Drive بعد الربط.</p>' : '') +
+        '    <button type="button" class="btn primary lg" data-drive-connect="1">☁️ ربط Google Drive</button>' +
+        '  </div>' +
+        '</div>';
+      return;
+    }
 
     const list = docs.map(function (doc) {
       const skill = skillOf(doc);
@@ -1474,23 +1561,32 @@
         '<div class="lib-icon" style="background:' + (skill ? skill.tintSoft : '#f1f5f9') + '">' + (skill ? skill.icon : '📄') + '</div>' +
         '<div class="lib-main">' +
         '  <h3>' + esc(doc.title) + '</h3>' +
-        '  <div class="lib-meta"><span class="pill">' + esc(skill ? skill.name : 'ملف') + '</span><span>' + esc(fmtDate(doc.createdAt)) + '</span></div>' +
+        '  <div class="lib-meta"><span class="pill">' + esc(skill ? skill.name : 'ملف') + '</span><span class="pill drive-pill">PDF • Drive</span><span>' + esc(fmtDate(doc.createdAt)) + '</span></div>' +
         '</div>' +
         '<div class="lib-actions">' +
         '  <button type="button" class="btn sm ghost" data-open-doc="' + esc(doc.id) + '">👁 عرض</button>' +
+        '  <button type="button" class="btn sm ghost" data-download-doc="' + esc(doc.id) + '">⬇ تنزيل</button>' +
         '  <button type="button" class="btn sm ghost danger" data-delete-doc="' + esc(doc.id) + '">🗑 حذف</button>' +
         '</div>' +
         '</article>';
     }).join('');
 
-    view.innerHTML =
-      '<div class="page">' +
-      '  <div class="page-head">' +
-      '    <div><div class="breadcrumb">منهاج</div><h1>مكتبة الملفات</h1><p>كل ما أنشأته محفوظ في متصفحك — يمكنك عرضه أو إعادة طباعته أو حذفه.</p></div>' +
-      '    <div class="page-actions"><a class="btn primary" href="#/home">＋ ملف جديد</a></div>' +
+    const toolbar =
+      '<div class="drive-toolbar">' +
+      '  <span class="drive-status"><span class="drive-dot"></span> متصل بـ Google Drive</span>' +
+      '  <div class="drive-toolbar-actions">' +
+      '    <button type="button" class="btn sm ghost" data-drive-refresh="1">↻ تحديث</button>' +
+      '    <button type="button" class="btn sm ghost" data-drive-disconnect="1">قطع الاتصال</button>' +
       '  </div>' +
+      '</div>' +
+      (legacyCount
+        ? '<div class="drive-banner"><span>📦 لديك ' + legacyCount + ' ملفًا محفوظًا سابقًا في هذا المتصفح.</span><button type="button" class="btn sm primary" data-import-local="1">نقلها إلى Google Drive</button></div>'
+        : '');
+
+    view.innerHTML =
+      '<div class="page">' + head +
       (docs.length
-        ? '<div class="card library-card">' +
+        ? '<div class="card library-card">' + toolbar +
           '  <div class="library-toolbar">' +
           '    <div class="search-box"><span>🔍</span><input id="libSearch" type="search" placeholder="ابحث باسم الملف أو نوعه..."></div>' +
           '    <span class="library-count" id="libCountView">' + docs.length + ' ملف</span>' +
@@ -1498,11 +1594,13 @@
           '  <div class="library-list" id="libraryList">' + list + '</div>' +
           '  <div class="empty-state" id="libEmptySearch" hidden>لا توجد نتائج مطابقة.</div>' +
           '</div>'
-        : '<div class="card empty-state big">' +
-          '  <div class="empty-emoji">📂</div>' +
-          '  <h3>المكتبة فارغة حاليًا</h3>' +
-          '  <p>أنشئ أول مستند من أي مهارة، ثم اضغط «حفظ في المكتبة» ليظهر هنا.</p>' +
-          '  <a class="btn primary" href="#/tool/lesson-plan">ابدأ بخطة درس</a>' +
+        : '<div class="card library-card">' + toolbar +
+          '  <div class="empty-state big">' +
+          '    <div class="empty-emoji">📂</div>' +
+          '    <h3>المكتبة فارغة حاليًا</h3>' +
+          '    <p>أنشئ أول مستند من أي مهارة، ثم اضغط «حفظ في Google Drive» ليظهر هنا كملف PDF.</p>' +
+          '    <a class="btn primary" href="#/tool/lesson-plan">ابدأ بخطة درس</a>' +
+          '  </div>' +
           '</div>') +
       '</div>';
 
@@ -1522,15 +1620,58 @@
     }
   }
 
-  function deleteDoc(id) {
+  async function deleteDoc(id) {
     const doc = library.find(function (d) { return d.id === id; });
     if (!doc) return;
-    if (!window.confirm('حذف «' + doc.title + '» نهائيًا من المكتبة؟')) return;
-    library = library.filter(function (d) { return d.id !== id; });
-    saveJSON(libraryStorageKey(), library);
+    if (!window.confirm('حذف «' + doc.title + '» نهائيًا من Google Drive؟')) return;
+    try {
+      await window.MinhajDrive.deleteFromDrive(id);
+      library = library.filter(function (d) { return d.id !== id; });
+      updateLibCount();
+      toast('تم حذف الملف من Google Drive.', 'ok');
+      renderRoute();
+    } catch (err) {
+      toast(err && err.message ? err.message : 'تعذر حذف الملف من Google Drive.', 'error');
+    }
+  }
+
+  async function importLegacyLibrary() {
+    if (!legacyLibrary.length) return;
+    if (!window.confirm('سيتم تحويل الملفات المحفوظة في هذا المتصفح إلى PDF ونقلها إلى Google Drive ثم إزالتها من التخزين المحلي. هل تريد المتابعة؟')) return;
+    try {
+      await ensureDriveConnection();
+    } catch (err) {
+      toast(err && err.message ? err.message : 'تعذر ربط Google Drive.', 'error');
+      return;
+    }
+    let moved = 0;
+    let failed = 0;
+    for (const doc of legacyLibrary.slice()) {
+      try {
+        const result = await window.MinhajDrive.saveToDrive({
+          title: doc.title,
+          skillId: doc.skillId || null,
+          mode: doc.mode || 'print',
+          html: doc.html,
+          meta: pdfMetaFor(null)
+        });
+        if (result && result.item) {
+          library.unshift(result.item);
+          moved += 1;
+          legacyLibrary = legacyLibrary.filter(function (entry) { return entry.id !== doc.id; });
+          saveJSON(libraryStorageKey(), legacyLibrary);
+        } else {
+          failed += 1;
+        }
+      } catch (err) {
+        failed += 1;
+      }
+    }
     updateLibCount();
-    toast('تم حذف الملف.', 'ok');
     renderRoute();
+    if (moved && !failed) toast('تم نقل ' + moved + ' ملفًا إلى Google Drive.', 'ok');
+    else if (moved && failed) toast('تم نقل ' + moved + ' ملفًا، وتعذر نقل ' + failed + ' ملفًا.', 'warn');
+    else toast('تعذر نقل الملفات المحلية. حاول مرة أخرى.', 'error');
   }
 
   /* ---------------------------------------------------------
@@ -1596,16 +1737,57 @@
     });
 
     const view = $('view');
-    view.addEventListener('click', function (e) {
+    view.addEventListener('click', async function (e) {
+      const connectBtn = e.target.closest('[data-drive-connect]');
+      if (connectBtn) {
+        connectBtn.disabled = true;
+        const old = connectBtn.textContent;
+        connectBtn.innerHTML = '<span class="spinner"></span> جارٍ ربط Google Drive...';
+        try {
+          await ensureDriveConnection();
+          await refreshDriveLibrary({ silent: true, throwOnError: true });
+          toast('تم ربط Google Drive بنجاح.', 'ok');
+          renderRoute();
+        } catch (err) {
+          if (window.MinhajDrive) window.MinhajDrive.disconnect();
+          library = [];
+          updateLibCount();
+          toast(err && err.message ? err.message : 'تعذر ربط Google Drive.', 'error');
+          renderRoute();
+        }
+        return;
+      }
+      const refreshBtn = e.target.closest('[data-drive-refresh]');
+      if (refreshBtn) {
+        refreshBtn.disabled = true;
+        await refreshDriveLibrary();
+        return;
+      }
+      const disconnectBtn = e.target.closest('[data-drive-disconnect]');
+      if (disconnectBtn) {
+        if (!window.confirm('قطع اتصال Google Drive؟ ستبقى ملفاتك في Drive، ويمكنك إعادة الربط لاحقًا.')) return;
+        if (window.MinhajDrive) window.MinhajDrive.disconnect();
+        library = [];
+        legacyLibrary = loadLibrary();
+        updateLibCount();
+        toast('تم قطع الاتصال. ملفات PDF باقية في Google Drive.', 'ok');
+        renderRoute();
+        return;
+      }
+      const importBtn = e.target.closest('[data-import-local]');
+      if (importBtn) {
+        importBtn.disabled = true;
+        await importLegacyLibrary();
+        return;
+      }
       const openBtn = e.target.closest('[data-open-doc]');
       if (openBtn) {
-        const doc = library.find(function (d) { return d.id === openBtn.dataset.openDoc; });
-        if (doc) {
-          const source = doc.examData
-            ? { skillId: doc.skillId || null, data: { examData: doc.examData } }
-            : null;
-          openPreview(doc.html, doc.title, { mode: doc.mode || 'print', saved: true, docId: doc.id, source: source });
-        }
+        openLibraryPdf(openBtn.dataset.openDoc);
+        return;
+      }
+      const downloadBtn = e.target.closest('[data-download-doc]');
+      if (downloadBtn) {
+        downloadLibraryPdf(downloadBtn.dataset.downloadDoc);
         return;
       }
       const deleteBtn = e.target.closest('[data-delete-doc]');
@@ -1618,7 +1800,6 @@
     document.querySelector('.modal-backdrop').addEventListener('click', closePreview);
     $('btnPrint').addEventListener('click', printCurrent);
     $('btnDownload').addEventListener('click', downloadCurrent);
-    $('btnDownloadWord').addEventListener('click', downloadCurrentWord);
     $('btnOpen').addEventListener('click', openCurrentInNewWindow);
     $('btnSave').addEventListener('click', saveCurrentToLibrary);
 
@@ -1667,6 +1848,7 @@
     }
 
     refreshUserStorage();
+    await refreshDriveLibrary({ silent: true });
     window.addEventListener('hashchange', renderRoute);
     if (!location.hash) {
       location.hash = '#/home';
