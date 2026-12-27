@@ -14,22 +14,6 @@
     skill.render = RENDERERS[skill.id];
   });
 
-  const STORAGE_PREFIX = {
-    settings: 'minhaj.settings.v2.',
-    library: 'minhaj.library.v2.',
-    draft: 'minhaj.draft.v2.'
-  };
-
-  function storageScope() {
-    return window.MinhajAuth && typeof window.MinhajAuth.scopeKey === 'function'
-      ? window.MinhajAuth.scopeKey()
-      : 'guest';
-  }
-
-  function settingsStorageKey() { return STORAGE_PREFIX.settings + storageScope(); }
-  function libraryStorageKey() { return STORAGE_PREFIX.library + storageScope(); }
-  function draftStorageKey(skillId) { return STORAGE_PREFIX.draft + storageScope() + '.' + skillId; }
-
   const DEFAULT_SETTINGS = {
     teacher: '',
     school: '',
@@ -46,80 +30,19 @@
   --------------------------------------------------------- */
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
-  function loadJSON(key, fallback) {
+  // لا يُحفظ أي عمل للمعلم أو اختيارات نماذجه في الموقع.
+  // ملفات PDF ومكتبة المعلم تُحفظ في Google Drive، أما الإعدادات فمؤقتة لهذه الجلسة فقط.
+  function clearSiteWorkData() {
     try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
-  }
-
-  function saveJSON(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return true;
-    } catch (e) {
-      toast('تعذر الحفظ في المتصفح. قد تكون المساحة ممتلئة — جرّب حذف بعض الملفات القديمة.', 'error');
-      return false;
-    }
-  }
-
-  function loadSettings() {
-    const raw = loadJSON(settingsStorageKey(), null);
-    const base = clone(DEFAULT_SETTINGS);
-    if (raw && typeof raw === 'object') {
-      base.teacher = typeof raw.teacher === 'string' ? raw.teacher : '';
-      base.school = typeof raw.school === 'string' ? raw.school : '';
-      base.year = typeof raw.year === 'string' ? raw.year : '';
-      // إعدادات مزوّد الذكاء الاصطناعي القديمة (Base URL/Model/API Key) لم تعد مستخدمة؛
-      // جميع الأدوات تستخدم DeepSeek عبر خادم الموقع. لا نعيد تحميل المفتاح القديم.
-    }
-    return base;
-  }
-
-  function loadLibrary() {
-    const raw = loadJSON(libraryStorageKey(), []);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (doc) {
-      return doc && typeof doc === 'object' && typeof doc.html === 'string' && typeof doc.title === 'string';
-    });
-  }
-
-  function migrateLegacyStorage() {
-    try {
-      if (localStorage.getItem('minhaj.migrated.v2')) return;
-      if (!currentUser()) return;
-      const legacySettings = localStorage.getItem('minhaj.settings.v1');
-      if (legacySettings && !localStorage.getItem(settingsStorageKey())) {
-        localStorage.setItem(settingsStorageKey(), legacySettings);
-      }
-      const legacyLibrary = localStorage.getItem('minhaj.library.v1');
-      if (legacyLibrary && !localStorage.getItem(libraryStorageKey())) {
-        localStorage.setItem(libraryStorageKey(), legacyLibrary);
-      }
-      const draftKeys = [];
-      for (let i = 0; i < localStorage.length; i += 1) {
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
         const key = localStorage.key(i);
-        if (key && key.indexOf('minhaj.draft.v1.') === 0) draftKeys.push(key);
+        if (key && key.indexOf('minhaj.') === 0) localStorage.removeItem(key);
       }
-      draftKeys.forEach(function (key) {
-        const skillId = key.slice('minhaj.draft.v1.'.length);
-        const newKey = draftStorageKey(skillId);
-        if (!localStorage.getItem(newKey)) {
-          localStorage.setItem(newKey, localStorage.getItem(key) || '{}');
-        }
-      });
-      localStorage.setItem('minhaj.migrated.v2', '1');
-    } catch (e) {
-      /* تجاهل أخطاء الترحيل */
-    }
+    } catch (e) { /* تجاهل */ }
   }
 
-  migrateLegacyStorage();
-  let settings = loadSettings();
+  let settings = clone(DEFAULT_SETTINGS);
   let library = [];
-  let legacyLibrary = loadLibrary();
   let currentPreview = null;
   let serverExamAI = false;
 
@@ -208,9 +131,7 @@
   }
 
   function refreshUserStorage() {
-    migrateLegacyStorage();
-    settings = loadSettings();
-    legacyLibrary = loadLibrary();
+    settings = clone(DEFAULT_SETTINGS);
     library = [];
     updateLibCount();
     updateSidebarUser();
@@ -234,15 +155,12 @@
       if (!opts.silent && (location.hash === '#/library' || location.hash === '#/home')) renderRoute();
       return true;
     } catch (err) {
-      const code = err && err.code ? err.code : '';
-      if (code === 'DRIVE_TOKEN_EXPIRED' || code === 'DRIVE_CONNECT_REQUIRED') {
-        if (window.MinhajDrive) window.MinhajDrive.disconnect();
-        library = [];
-        updateLibCount();
-        if (!opts.silent) toast('انتهت صلاحية اتصال Google Drive. أعد ربطه من مكتبة الملفات.', 'warn');
-      } else if (!opts.silent) {
-        toast(err && err.message ? err.message : 'تعذر تحميل مكتبة Google Drive.', 'error');
-      }
+      // Drive is the app's file store: if listing fails, the session is not usable
+      // until the teacher grants/refreshes Drive permission again.
+      if (window.MinhajDrive) window.MinhajDrive.disconnect();
+      library = [];
+      updateLibCount();
+      if (!opts.silent) toast(err && err.message ? err.message : 'تعذر تحميل مكتبة Google Drive.', 'error');
       if (!opts.silent && (location.hash === '#/library' || location.hash === '#/home')) renderRoute();
       if (opts.throwOnError) throw err;
       return false;
@@ -396,6 +314,28 @@
 
     document.body.classList.remove('auth-layout');
 
+    const driveReady = !!(window.MinhajDrive && window.MinhajDrive.isConnected());
+    if (page === 'connect-drive') {
+      if (driveReady) {
+        location.hash = '#/home';
+        return;
+      }
+      closePreview();
+      renderDriveGate();
+      document.title = 'صلاحية Google Drive — منهاج';
+      const gateTitle = $('topTitle');
+      if (gateTitle) gateTitle.textContent = 'صلاحية Google Drive';
+      document.querySelectorAll('.nav-item').forEach(function (a) { a.classList.remove('active'); });
+      updateSidebarUser();
+      closeSidebar();
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (!driveReady) {
+      location.hash = '#/connect-drive';
+      return;
+    }
+
     let title = 'الرئيسية';
 
     if (page === 'home') {
@@ -483,7 +423,7 @@
           <ul class="auth-benefits">
             <li><span>✓</span> 7 مهارات للمعلم وقوالب جاهزة للطباعة</li>
             <li><span>✓</span> ذكاء اصطناعي يساعدك في إعداد المحتوى</li>
-            <li><span>✓</span> مكتبة خاصة بك تحفظ مستنداتك</li>
+            <li><span>✓</span> مكتبة ملفاتك في Google Drive الخاص بك</li>
           </ul>
           <div class="auth-pricing">
             <div class="auth-price-card"><span>فصلية</span><strong dir="ltr">$5</strong><small>فصل دراسي واحد</small></div>
@@ -932,19 +872,6 @@
     return data;
   }
 
-  function saveDraft(skill, data) {
-    try {
-      localStorage.setItem(draftStorageKey(skill.id), JSON.stringify(data));
-    } catch (e) {
-      /* تجاهل امتلاء المساحة عند الحفظ التلقائي للمسودة */
-    }
-  }
-
-  function loadDraft(skillId) {
-    const raw = loadJSON(draftStorageKey(skillId), null);
-    return raw && typeof raw === 'object' ? raw : {};
-  }
-
   function setupExamDependentFields(form, initial) {
     const gradeEl = form.elements.grade;
     const termEl = form.elements.term;
@@ -1002,12 +929,6 @@
     const initial = {};
     skill.fields.forEach(function (field) {
       initial[field.key] = field.default !== undefined ? field.default : (field.type === 'checkbox' ? false : '');
-    });
-    const draft = loadDraft(skill.id);
-    skill.fields.forEach(function (field) {
-      if (Object.prototype.hasOwnProperty.call(draft, field.key) && draft[field.key] !== undefined && draft[field.key] !== null) {
-        initial[field.key] = draft[field.key];
-      }
     });
 
     const isServerAI = !!skill.serverAI;
@@ -1092,7 +1013,6 @@
           toast('تعذر إنشاء المستند.', 'error');
           return;
         }
-        saveDraft(skill, collectFormData(skill, form));
         openPreview(result.html, result.title, {
           mode: result.mode,
           source: { skillId: skill.id, data: data }
@@ -1113,13 +1033,6 @@
         }
       }
     });
-
-    const onFormChange = debounce(function () {
-      if (!form.isConnected) return;
-      saveDraft(skill, collectFormData(skill, form));
-    }, 350);
-    form.addEventListener('input', onFormChange);
-    form.addEventListener('change', onFormChange);
 
     const aiBtn = $('btnAI');
     if (aiBtn) {
@@ -1318,7 +1231,6 @@
         }
       });
       if (!filled) throw new Error('لم يصل محتوى صالح من مزوّد الذكاء الاصطناعي.');
-      saveDraft(skill, collectFormData(skill, form));
       toast('تم اقتراح المحتوى وتعبئة الحقول. عدّل ما تشاء ثم أنشئ المستند.', 'ok');
     } catch (err) {
       toast(err && err.message ? err.message : 'تعذر التوليد بالذكاء الاصطناعي.', 'error');
@@ -1521,6 +1433,25 @@
   }
 
   /* ---------------------------------------------------------
+     صلاحية Google Drive — شرط لتشغيل التطبيق
+  --------------------------------------------------------- */
+  function renderDriveGate() {
+    const view = $('view');
+    view.innerHTML =
+      '<div class="page">' +
+      '  <div class="card drive-connect-card">' +
+      '    <div class="drive-connect-icon">☁️</div>' +
+      '    <h2>صلاحية Google Drive مطلوبة</h2>' +
+      '    <p>لا يعمل التطبيق قبل منحه صلاحية استخدام Google Drive الخاص بك؛ فملفات المعلم ومكتبته تُحفظ هناك، ولا يُحفظ عمل المعلم أو اختياراته في الموقع.</p>' +
+      '    <p>سيُطلب منك اختيار حساب Google والموافقة على صلاحيتي <strong dir="ltr">drive.file</strong> و <strong dir="ltr">drive.appdata</strong> فقط. لا يستطيع الموقع رؤية بقية ملفات Drive.</p>' +
+      '    <p class="drive-note">بعد السماح: ملفات PDF تُحفظ في مجلد «منهاج — ملفاتي»، وفهرس المكتبة في مساحة التطبيق الخاصة داخل Drive.</p>' +
+      '    <p class="drive-note">إن لم تفتح نافذة Google أو ظهر خطأ: أضف النطاق <strong dir="ltr">' + esc(location.origin) + '</strong> إلى Authorized JavaScript origins، وفعّل Google Drive API، وأضف الصلاحيتين في Google Cloud.</p>' +
+      '    <button type="button" class="btn primary lg" data-drive-connect="1">☁️ السماح باستخدام Google Drive</button>' +
+      '  </div>' +
+      '</div>';
+  }
+
+  /* ---------------------------------------------------------
      المكتبة
   --------------------------------------------------------- */
   function renderLibrary() {
@@ -1529,7 +1460,6 @@
     const docs = library.slice().sort(function (a, b) {
       return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
     });
-    const legacyCount = legacyLibrary.length;
 
     const head =
       '<div class="page-head">' +
@@ -1547,7 +1477,6 @@
         '    <p>ستُحفظ ملفات PDF التي تنشئها في مجلد «منهاج — ملفاتي» داخل Google Drive، وتُقرأ مكتبتك من Drive على أي جهاز بعد ربط الحساب نفسه.</p>' +
         '    <p class="drive-note">لا يستطيع الموقع رؤية بقية ملفات Drive؛ الصلاحية محصورة في الملفات التي ينشئها التطبيق وبياناته.</p>' +
         '    <p class="drive-note">إن ظهر خطأ في الربط: أضف النطاق <strong dir="ltr">' + esc(location.origin) + '</strong> إلى Authorized JavaScript origins، وفعّل Google Drive API، وأضف صلاحيتي drive.file و drive.appdata في Google Cloud.</p>' +
-        (legacyCount ? '    <p class="drive-note">لديك ' + legacyCount + ' ملفًا محفوظًا سابقًا في هذا المتصفح؛ سيمكنك نقلها إلى Drive بعد الربط.</p>' : '') +
         '    <button type="button" class="btn primary lg" data-drive-connect="1">☁️ ربط Google Drive</button>' +
         '  </div>' +
         '</div>';
@@ -1578,10 +1507,7 @@
       '    <button type="button" class="btn sm ghost" data-drive-refresh="1">↻ تحديث</button>' +
       '    <button type="button" class="btn sm ghost" data-drive-disconnect="1">قطع الاتصال</button>' +
       '  </div>' +
-      '</div>' +
-      (legacyCount
-        ? '<div class="drive-banner"><span>📦 لديك ' + legacyCount + ' ملفًا محفوظًا سابقًا في هذا المتصفح.</span><button type="button" class="btn sm primary" data-import-local="1">نقلها إلى Google Drive</button></div>'
-        : '');
+      '</div>';
 
     view.innerHTML =
       '<div class="page">' + head +
@@ -1635,45 +1561,6 @@
     }
   }
 
-  async function importLegacyLibrary() {
-    if (!legacyLibrary.length) return;
-    if (!window.confirm('سيتم تحويل الملفات المحفوظة في هذا المتصفح إلى PDF ونقلها إلى Google Drive ثم إزالتها من التخزين المحلي. هل تريد المتابعة؟')) return;
-    try {
-      await ensureDriveConnection();
-    } catch (err) {
-      toast(err && err.message ? err.message : 'تعذر ربط Google Drive.', 'error');
-      return;
-    }
-    let moved = 0;
-    let failed = 0;
-    for (const doc of legacyLibrary.slice()) {
-      try {
-        const result = await window.MinhajDrive.saveToDrive({
-          title: doc.title,
-          skillId: doc.skillId || null,
-          mode: doc.mode || 'print',
-          html: doc.html,
-          meta: pdfMetaFor(null)
-        });
-        if (result && result.item) {
-          library.unshift(result.item);
-          moved += 1;
-          legacyLibrary = legacyLibrary.filter(function (entry) { return entry.id !== doc.id; });
-          saveJSON(libraryStorageKey(), legacyLibrary);
-        } else {
-          failed += 1;
-        }
-      } catch (err) {
-        failed += 1;
-      }
-    }
-    updateLibCount();
-    renderRoute();
-    if (moved && !failed) toast('تم نقل ' + moved + ' ملفًا إلى Google Drive.', 'ok');
-    else if (moved && failed) toast('تم نقل ' + moved + ' ملفًا، وتعذر نقل ' + failed + ' ملفًا.', 'warn');
-    else toast('تعذر نقل الملفات المحلية. حاول مرة أخرى.', 'error');
-  }
-
   /* ---------------------------------------------------------
      الإعدادات
   --------------------------------------------------------- */
@@ -1682,11 +1569,11 @@
 
     view.innerHTML =
       '<div class="page">' +
-      '  <div class="page-head"><div><div class="breadcrumb">منهاج</div><h1>الإعدادات</h1><p>بيانات المعلم والمدرسة التي تظهر في ترويسة المستندات.</p></div></div>' +
+      '  <div class="page-head"><div><div class="breadcrumb">منهاج</div><h1>الإعدادات</h1><p>بيانات المعلم والمدرسة التي تظهر في ترويسة المستندات خلال هذه الجلسة.</p></div></div>' +
       '  <form id="settingsForm" class="settings-grid">' +
       '    <section class="card">' +
       '      <h2 class="card-title">👤 بيانات المعلم والمدرسة</h2>' +
-      '      <p class="card-sub">تظهر هذه البيانات في ترويسة كل مستند تنشئه.</p>' +
+      '      <p class="card-sub">تُستخدم هذه البيانات في ترويسة المستندات خلال هذه الجلسة فقط، ولا تُحفظ في الموقع.</p>' +
       '      <div class="form-grid">' +
       '        <div class="field"><label for="setTeacher">اسم المعلم</label><input type="text" id="setTeacher" name="teacher" value="' + esc(settings.teacher) + '" placeholder="مثال: أ. محمد علي" autocomplete="off"></div>' +
       '        <div class="field"><label for="setSchool">المدرسة</label><input type="text" id="setSchool" name="school" value="' + esc(settings.school) + '" placeholder="مثال: مدرسة النور الابتدائية" autocomplete="off"></div>' +
@@ -1694,7 +1581,7 @@
       '      </div>' +
       '    </section>' +
       '    <div class="settings-actions">' +
-      '      <button type="submit" class="btn primary lg">💾 حفظ الإعدادات</button>' +
+      '      <button type="submit" class="btn primary lg">تطبيق لهذه الجلسة</button>' +
       '      <button type="button" class="btn ghost" id="resetSettings">استعادة الافتراضي</button>' +
       '    </div>' +
       '  </form>' +
@@ -1707,16 +1594,14 @@
       settings.school = $('setSchool').value.trim();
       settings.year = $('setYear').value.trim();
       settings.ai = clone(DEFAULT_SETTINGS.ai);
-      saveJSON(settingsStorageKey(), settings);
-      toast('تم حفظ الإعدادات.', 'ok');
+      toast('طُبّقت الإعدادات لهذه الجلسة فقط؛ لا تُحفظ على الموقع.', 'ok');
     });
 
     $('resetSettings').addEventListener('click', function () {
-      if (!window.confirm('استعادة الإعدادات الافتراضية؟ سيتم مسح بيانات المعلم والمدرسة من هذا المتصفح.')) return;
+      if (!window.confirm('استعادة الإعدادات الافتراضية لهذه الجلسة؟')) return;
       settings = clone(DEFAULT_SETTINGS);
-      saveJSON(settingsStorageKey(), settings);
       renderRoute();
-      toast('تمت استعادة الإعدادات الافتراضية.', 'ok');
+      toast('تمت استعادة الإعدادات الافتراضية لهذه الجلسة.', 'ok');
     });
   }
 
@@ -1768,16 +1653,9 @@
         if (!window.confirm('قطع اتصال Google Drive؟ ستبقى ملفاتك في Drive، ويمكنك إعادة الربط لاحقًا.')) return;
         if (window.MinhajDrive) window.MinhajDrive.disconnect();
         library = [];
-        legacyLibrary = loadLibrary();
         updateLibCount();
         toast('تم قطع الاتصال. ملفات PDF باقية في Google Drive.', 'ok');
         renderRoute();
-        return;
-      }
-      const importBtn = e.target.closest('[data-import-local]');
-      if (importBtn) {
-        importBtn.disabled = true;
-        await importLegacyLibrary();
         return;
       }
       const openBtn = e.target.closest('[data-open-doc]');
@@ -1827,6 +1705,7 @@
      التشغيل
   --------------------------------------------------------- */
   async function init() {
+    clearSiteWorkData();
     buildSidebar();
     bindGlobal();
     const view = $('view');
