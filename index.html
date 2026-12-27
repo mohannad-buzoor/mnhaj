@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>منهاج — مساعد المعلم الذكي</title>
+  <meta name="description" content="منهاج: منصة عربية تساعد المعلمين على إعداد خطط الدروس والاختبارات والخطط الفصلية والدروس التفاعلية وسلالم التقدير بالذكاء الاصطناعي، مع اختبارات جاهزة للطباعة بصيغة Word.">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="القائمة الرئيسية"></aside>
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn" id="menuBtn" type="button" aria-label="فتح القائمة">☰</button>
+        <div class="topbar-title" id="topTitle">الرئيسية</div>
+        <button class="ai-pill" id="aiPill" type="button" title="إعدادات الذكاء الاصطناعي"></button>
+      </header>
+      <main class="view" id="view"></main>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <div id="previewModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-preview></div>
+    <div class="preview-shell" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+      <div class="preview-bar">
+        <div class="preview-heading">
+          <span class="preview-badge" id="previewBadge">معاينة</span>
+          <div class="preview-title" id="previewTitle"></div>
+        </div>
+        <div class="preview-actions">
+          <button class="btn sm ghost" id="btnOpen" type="button">↗ فتح في نافذة</button>
+          <button class="btn sm ghost" id="btnPrint" type="button">🖨 طباعة / PDF</button>
+          <button class="btn sm ghost" id="btnDownload" type="button">⬇ تحميل HTML</button>
+          <button class="btn sm primary" id="btnDownloadWord" type="button" style="display:none">⬇ تنزيل Word</button>
+          <button class="btn sm primary" id="btnSave" type="button">💾 حفظ في المكتبة</button>
+          <button class="icon-btn" id="btnClosePreview" type="button" aria-label="إغلاق">✕</button>
+        </div>
+      </div>
+      <iframe id="previewFrame" class="preview-frame" title="معاينة المستند"></iframe>
+    </div>
+  </div>
+
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/exam-prompt.js?v=11"></script>
+  <script src="assets/js/skills.js?v=11"></script>
+  <script src="assets/js/renderers.js?v=2"></script>
+  <script src="assets/js/exam-renderer.js?v=8"></script>
+  <script src="assets/js/app.js?v=10"></script>
+</body>
+</html>

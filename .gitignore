@@ -1,0 +1,7 @@
+data/
+_test/
+node_modules/
+.env
+.env.local
+*.log
+اختبار-تجريبي-*.docx
